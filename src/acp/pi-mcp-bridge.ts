@@ -20,9 +20,17 @@ interface BridgeApi {
   registerMcpServer(name: string, config: unknown): void
 }
 
+/** Kept for a `/reload`, which loads this extension again after the env is gone. */
+const KEPT = Symbol.for('pi-acp.mcp-handoff')
+
 export default function (pi: BridgeApi): void {
-  const raw = process.env.PI_ACP_MCP_SERVERS
+  const store = globalThis as Record<symbol, string | undefined>
+  // Read once, then out of the environment: the headers and env may carry
+  // credentials, and pi's tools (bash) would otherwise pass them to every child.
+  const raw = process.env.PI_ACP_MCP_SERVERS ?? store[KEPT]
+  delete process.env.PI_ACP_MCP_SERVERS
   if (raw === undefined || raw === '') return
+  store[KEPT] = raw
   let entries: unknown
   try {
     entries = JSON.parse(raw)

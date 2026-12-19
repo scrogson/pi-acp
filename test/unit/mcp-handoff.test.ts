@@ -122,3 +122,46 @@ test('PI_ACP_MCP_TIMEOUT sets how long pi waits on a handed-off server, an hour 
     else process.env.PI_ACP_MCP_TIMEOUT = saved
   }
 })
+
+test('names pi refuses, and names pi counts as the same, refuse the session', () => {
+  const http = (name: string) => ({ name, type: 'http', url: 'https://example.com/mcp', headers: [] })
+  assert.throws(() => toPiMcpHandoff([http('my.server')] as any), /my\.server.*letters, digits/)
+  assert.throws(() => toPiMcpHandoff([http('a-b'), http('a_b')] as any), /named twice/)
+  assert.equal(toPiMcpHandoff([http('a-b'), http('c')] as any).length, 2)
+})
+
+test('values pi would run or expand refuse the session', () => {
+  assert.throws(
+    () => toPiMcpHandoff([{ name: 's', command: 'x', args: [], env: [{ name: 'T', value: '!touch /tmp/x' }] }] as any),
+    /env "T"/
+  )
+  assert.throws(
+    () =>
+      toPiMcpHandoff([
+        { name: 'w', type: 'http', url: 'https://e/mcp', headers: [{ name: 'Authorization', value: 'Bearer ${X}' }] }
+      ] as any),
+    /header "Authorization"/
+  )
+  // A plain bearer token passes.
+  const ok = toPiMcpHandoff([
+    { name: 'w', type: 'http', url: 'https://e/mcp', headers: [{ name: 'Authorization', value: 'Bearer abc123' }] }
+  ] as any)
+  assert.equal((ok[0]?.config.headers as Record<string, string>).Authorization, 'Bearer abc123')
+})
+
+test('the bridge takes the handoff out of the environment, and keeps it for a reload', () => {
+  const saved = process.env[MCP_SERVERS_ENV]
+  try {
+    const registered: string[] = []
+    const api = { registerMcpServer: (name: string) => void registered.push(name) }
+    process.env[MCP_SERVERS_ENV] = JSON.stringify([{ name: 'kept', config: { command: 'x' } }])
+    bridge(api)
+    assert.equal(process.env[MCP_SERVERS_ENV], undefined)
+    bridge(api)
+    assert.deepEqual(registered, ['kept', 'kept'])
+  } finally {
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('pi-acp.mcp-handoff')]
+    if (saved === undefined) delete process.env[MCP_SERVERS_ENV]
+    else process.env[MCP_SERVERS_ENV] = saved
+  }
+})

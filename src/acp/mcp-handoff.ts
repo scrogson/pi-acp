@@ -51,14 +51,48 @@ export interface McpHandoffEntry {
 // ACP session/new elements carry stdio {command, args, env} or HTTP {url, headers}.
 // pi serves those two transports; SSE and ACP-transport elements have nowhere to
 // mount, so they refuse the session instead of running one whose tools never arrive.
+/** pi's rule for server names; `-` and `_` count as the same. */
+const SERVER_NAME = /^[A-Za-z0-9_-]+$/
+
+/**
+ * pi expands `${VAR}` in env and header values and runs a value starting with `!`
+ * as a command. A client's values are literal, so ones pi would rewrite or run are
+ * refused rather than passed on.
+ */
+function literal(server: string, what: string, values: Record<string, string>): void {
+  for (const [name, value] of Object.entries(values)) {
+    if (value.startsWith('!') || value.includes('${')) {
+      throw RequestError.invalidParams(
+        {},
+        `MCP server "${server}": ${what} "${name}" starts with "!" or contains "\${", which pi would run or expand`
+      )
+    }
+  }
+}
+
 export function toPiMcpHandoff(servers: McpServer[]): McpHandoffEntry[] {
   const entries: McpHandoffEntry[] = []
+  const seen = new Set<string>()
+  for (const server of servers) {
+    if (!SERVER_NAME.test(server.name)) {
+      throw RequestError.invalidParams(
+        {},
+        `MCP server name "${server.name}" can't be used with pi: only letters, digits, "_" and "-"`
+      )
+    }
+    const key = server.name.toLowerCase().replaceAll('-', '_')
+    if (seen.has(key)) {
+      throw RequestError.invalidParams({}, `MCP server "${server.name}" is named twice (pi counts "-" and "_" alike)`)
+    }
+    seen.add(key)
+  }
   const exposure = servers.length > 0 ? handoffExposure() : 'direct'
   const timeout = servers.length > 0 ? handoffTimeout() : 3600
   for (const server of servers) {
     if ('command' in server) {
       const env: Record<string, string> = {}
       for (const entry of server.env ?? []) env[entry.name] = entry.value
+      literal(server.name, 'env', env)
       entries.push({
         name: server.name,
         config: { command: server.command, args: server.args ?? [], env, exposure, timeout }
@@ -66,6 +100,7 @@ export function toPiMcpHandoff(servers: McpServer[]): McpHandoffEntry[] {
     } else if (server.type === 'http') {
       const headers: Record<string, string> = {}
       for (const entry of server.headers ?? []) headers[entry.name] = entry.value
+      literal(server.name, 'header', headers)
       entries.push({ name: server.name, config: { type: 'http', url: server.url, headers, exposure, timeout } })
     } else {
       throw RequestError.invalidParams(
