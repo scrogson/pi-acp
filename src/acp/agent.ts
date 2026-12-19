@@ -33,6 +33,7 @@ import { SessionManager, toToolCallLocations, toToolKind, type PiAcpSession } fr
 import { SessionStore } from './session-store.js'
 import type { FormElicitationSupport } from './extension-ui-form.js'
 import { PiRpcProcess, PiRpcSpawnError } from '../pi-rpc/process.js'
+import { handoffSpawnArgs } from './mcp-handoff.js'
 import { listPiSessions, findPiSession, readPiSessionTitle } from './pi-sessions.js'
 import { displayedCustomMessageText, piAssistantReplayChunks, normalizePiMessageText } from './translate/pi-messages.js'
 import { toolResultToText } from './translate/pi-tools.js'
@@ -249,12 +250,14 @@ export class PiAcpAgent {
 
       const cwd = opts?.cwd ?? stored.cwd
 
+      const handoffExtras = handoffSpawnArgs(opts?.mcpServers ?? [])
       let proc: PiRpcProcess
       try {
         proc = await PiRpcProcess.spawn({
           cwd,
           sessionPath: stored.sessionFile,
-          piCommand: process.env.PI_ACP_PI_COMMAND
+          piCommand: process.env.PI_ACP_PI_COMMAND,
+          ...handoffExtras
         })
       } catch (e: any) {
         if (e?.name === 'PiRpcSpawnError') {
@@ -310,7 +313,7 @@ export class PiAcpAgent {
       _meta: { steering: { supported: true } },
       agentCapabilities: {
         loadSession: true,
-        mcpCapabilities: { http: false, sse: false },
+        mcpCapabilities: { http: true, sse: false },
         promptCapabilities: {
           image: true,
           audio: false,
@@ -347,7 +350,8 @@ export class PiAcpAgent {
       checkForUpdates && version ? buildUpdateNotice(version) : null
     )
 
-    // Pi doesn't support mcpServers, but we accept and store.
+    // MCP servers mount on the pi process through the bundled bridge extension
+    // (spawn env + --extension); the stored copy stays as the session record.
     const session = await this.sessions.create({
       cwd: params.cwd,
       mcpServers: params.mcpServers,
@@ -1275,7 +1279,8 @@ export class PiAcpAgent {
       proc = await PiRpcProcess.spawn({
         cwd: params.cwd,
         fork: { sessionPath: source.sessionFile, sessionId: forkId },
-        piCommand: process.env.PI_ACP_PI_COMMAND
+        piCommand: process.env.PI_ACP_PI_COMMAND,
+        ...handoffSpawnArgs(params.mcpServers ?? [])
       })
       const state = (await proc.getState()) as { sessionId?: unknown; sessionFile?: unknown } | null
       forkFile = typeof state?.sessionFile === 'string' ? state.sessionFile : null
