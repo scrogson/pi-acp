@@ -23,6 +23,23 @@ function handoffExposure(): string {
   return raw
 }
 
+/**
+ * Seconds pi waits on one request to a handed-off server (pi's `timeout`; its own
+ * default is 60). An ACP client may hold a call until a person answers an approval,
+ * so the default is an hour; PI_ACP_MCP_TIMEOUT picks another.
+ */
+export const MCP_TIMEOUT_ENV = 'PI_ACP_MCP_TIMEOUT'
+
+function handoffTimeout(): number {
+  const raw = process.env[MCP_TIMEOUT_ENV]?.trim()
+  if (!raw) return 3600
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) {
+    throw RequestError.internalError({}, `${MCP_TIMEOUT_ENV} must be a positive number of seconds, not "${raw}"`)
+  }
+  return n
+}
+
 /** A session/new array is small; anything bigger is a client bug, refused loudly. */
 const MAX_HANDOFF_BYTES = 256 * 1024
 
@@ -37,15 +54,19 @@ export interface McpHandoffEntry {
 export function toPiMcpHandoff(servers: McpServer[]): McpHandoffEntry[] {
   const entries: McpHandoffEntry[] = []
   const exposure = servers.length > 0 ? handoffExposure() : 'direct'
+  const timeout = servers.length > 0 ? handoffTimeout() : 3600
   for (const server of servers) {
     if ('command' in server) {
       const env: Record<string, string> = {}
       for (const entry of server.env ?? []) env[entry.name] = entry.value
-      entries.push({ name: server.name, config: { command: server.command, args: server.args ?? [], env, exposure } })
+      entries.push({
+        name: server.name,
+        config: { command: server.command, args: server.args ?? [], env, exposure, timeout }
+      })
     } else if (server.type === 'http') {
       const headers: Record<string, string> = {}
       for (const entry of server.headers ?? []) headers[entry.name] = entry.value
-      entries.push({ name: server.name, config: { type: 'http', url: server.url, headers, exposure } })
+      entries.push({ name: server.name, config: { type: 'http', url: server.url, headers, exposure, timeout } })
     } else {
       throw RequestError.invalidParams(
         {},

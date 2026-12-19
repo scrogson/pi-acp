@@ -14,8 +14,14 @@ test('toPiMcpHandoff translates stdio and HTTP elements', () => {
       { name: 'web', type: 'http', url: 'https://example.com/mcp', headers: [{ name: 'H', value: 'v' }] }
     ] as any),
     [
-      { name: 'probe', config: { command: '/bin/echo', args: ['hi'], env: { A: 'b' }, exposure: 'direct' } },
-      { name: 'web', config: { type: 'http', url: 'https://example.com/mcp', headers: { H: 'v' }, exposure: 'direct' } }
+      {
+        name: 'probe',
+        config: { command: '/bin/echo', args: ['hi'], env: { A: 'b' }, exposure: 'direct', timeout: 3600 }
+      },
+      {
+        name: 'web',
+        config: { type: 'http', url: 'https://example.com/mcp', headers: { H: 'v' }, exposure: 'direct', timeout: 3600 }
+      }
     ]
   )
 })
@@ -45,7 +51,7 @@ test('handoffSpawnArgs is empty without servers and points at a real bridge file
   assert.equal(existsSync(bridge), true)
   const entries = JSON.parse(args.env?.[MCP_SERVERS_ENV] ?? '[]')
   assert.deepEqual(entries, [
-    { name: 'probe', config: { command: '/bin/echo', args: [], env: {}, exposure: 'direct' } }
+    { name: 'probe', config: { command: '/bin/echo', args: [], env: {}, exposure: 'direct', timeout: 3600 } }
   ])
 })
 
@@ -98,5 +104,21 @@ test('PI_ACP_MCP_EXPOSURE picks how handed-off tools are reached, and refuses un
   } finally {
     if (saved === undefined) delete process.env.PI_ACP_MCP_EXPOSURE
     else process.env.PI_ACP_MCP_EXPOSURE = saved
+  }
+})
+
+test('PI_ACP_MCP_TIMEOUT sets how long pi waits on a handed-off server, an hour by default', () => {
+  const saved = process.env.PI_ACP_MCP_TIMEOUT
+  const server = [{ name: 'web', type: 'http', url: 'https://example.com/mcp', headers: [] }] as any
+  try {
+    delete process.env.PI_ACP_MCP_TIMEOUT
+    assert.equal(toPiMcpHandoff(server)[0]?.config.timeout, 3600)
+    process.env.PI_ACP_MCP_TIMEOUT = '90'
+    assert.equal(toPiMcpHandoff(server)[0]?.config.timeout, 90)
+    process.env.PI_ACP_MCP_TIMEOUT = 'soon'
+    assert.throws(() => toPiMcpHandoff(server), /PI_ACP_MCP_TIMEOUT/)
+  } finally {
+    if (saved === undefined) delete process.env.PI_ACP_MCP_TIMEOUT
+    else process.env.PI_ACP_MCP_TIMEOUT = saved
   }
 })

@@ -229,7 +229,7 @@ Project layout:
 ## Limitations
 
 - No ACP filesystem delegation (`fs/*`) and no ACP terminal delegation (`terminal/*`). pi reads/writes and executes locally.
-- MCP servers are accepted in ACP params and stored in session state, but not wired through to pi in this adapter. If you use [pi MCP adapter](https://github.com/nicobailon/pi-mcp-adapter) it will be available in the ACP client.
+- MCP servers in `session/new` (and load, resume and fork) are mounted on that session's pi process: stdio and HTTP, through a bundled extension that calls `pi.registerMcpServer`. SSE servers refuse the session. Their tools are declared to the model directly (`PI_ACP_MCP_EXPOSURE` picks `codemode`, `deferred` or `hidden`), and pi waits up to an hour on each request, so a client may hold a call for a person's approval (`PI_ACP_MCP_TIMEOUT`, in seconds).
 - Assistant streaming is currently sent as `agent_message_chunk` (no separate thought stream).
 - Queue is implemented client-side and should work like pi's `one-at-a-time`
 - ~~ACP clients don't yet suport session history, but ACP sessions from `pi-acp` can be `/resume`d in pi directly~~
