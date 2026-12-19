@@ -12,6 +12,7 @@
  */
 
 import { readFileSync, rmSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 interface HandoffEntry {
   name?: unknown
@@ -35,7 +36,8 @@ export default function (pi: BridgeApi): void {
   let raw = process.env.PI_ACP_MCP_SERVERS ?? store[KEPT]
   if (file) {
     raw = readFileSync(file, 'utf8')
-    rmSync(file, { force: true })
+    // The file's directory is pi-acp's, made for this handoff alone.
+    rmSync(dirname(file), { recursive: true, force: true })
   }
   delete process.env.PI_ACP_MCP_SERVERS
   delete process.env.PI_ACP_MCP_SERVERS_FILE

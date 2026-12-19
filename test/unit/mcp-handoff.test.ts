@@ -77,6 +77,7 @@ test('the bridge reads the handoff file, then removes it and the variable naming
     bridge({ registerMcpServer: (name: string) => void registered.push(name) })
     assert.deepEqual(registered, ['filed'])
     assert.equal(existsSync(file), false)
+    assert.equal(existsSync(args.removeOnExit ?? ''), false)
     assert.equal(process.env[MCP_SERVERS_FILE_ENV], undefined)
   } finally {
     delete process.env[MCP_SERVERS_FILE_ENV]
