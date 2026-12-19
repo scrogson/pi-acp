@@ -277,11 +277,17 @@ export class PiRpcProcess {
 
     // Windows cmd launchers need shell escaping; direct executables use native argv.
     const start = shouldUseShellForPiCommand(cmd) ? crossSpawn : spawn
-    const child = start(cmd, [...args, ...(params.extraArgs ?? [])], {
-      cwd: params.cwd,
-      stdio: 'pipe',
-      env: { ...process.env, ...(params.env ?? {}) }
-    }) as ChildProcessWithoutNullStreams
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = start(cmd, [...args, ...(params.extraArgs ?? [])], {
+        cwd: params.cwd,
+        stdio: 'pipe',
+        env: { ...process.env, ...(params.env ?? {}) }
+      }) as ChildProcessWithoutNullStreams
+    } catch (e) {
+      if (params.removeOnExit) rmSync(params.removeOnExit, { recursive: true, force: true })
+      throw e
+    }
     if (params.removeOnExit) {
       const path = params.removeOnExit
       const remove = () => rmSync(path, { recursive: true, force: true })

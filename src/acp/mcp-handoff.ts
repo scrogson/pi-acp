@@ -1,5 +1,5 @@
 import { RequestError, type McpServer } from '@agentclientprotocol/sdk/unstable'
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -81,7 +81,7 @@ export function toPiMcpHandoff(servers: McpServer[]): McpHandoffEntry[] {
         `MCP server name "${server.name}" can't be used with pi: only letters, digits, "_" and "-"`
       )
     }
-    const key = server.name.toLowerCase().replaceAll('-', '_')
+    const key = server.name.replaceAll('-', '_')
     if (seen.has(key)) {
       throw RequestError.invalidParams({}, `MCP server "${server.name}" is named twice (pi counts "-" and "_" alike)`)
     }
@@ -138,7 +138,12 @@ export function handoffSpawnArgs(servers: McpServer[]): {
   const bridge = mcpBridgePath()
   const dir = mkdtempSync(join(tmpdir(), 'pi-acp-mcp-'))
   const file = join(dir, 'servers.json')
-  writeFileSync(file, JSON.stringify(entries), { mode: 0o600, flag: 'wx' })
+  try {
+    writeFileSync(file, JSON.stringify(entries), { mode: 0o600, flag: 'wx' })
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true })
+    throw e
+  }
   return {
     env: { [MCP_SERVERS_FILE_ENV]: file },
     extraArgs: ['--extension', bridge],

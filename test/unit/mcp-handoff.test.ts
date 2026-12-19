@@ -159,6 +159,8 @@ test('names pi refuses, and names pi counts as the same, refuse the session', ()
   assert.throws(() => toPiMcpHandoff([http('my.server')] as any), /my\.server.*letters, digits/)
   assert.throws(() => toPiMcpHandoff([http('a-b'), http('a_b')] as any), /named twice/)
   assert.equal(toPiMcpHandoff([http('a-b'), http('c')] as any).length, 2)
+  // pi keeps names apart by case.
+  assert.equal(toPiMcpHandoff([http('GitHub'), http('github')] as any).length, 2)
 })
 
 test('values pi would run or expand refuse the session', () => {
