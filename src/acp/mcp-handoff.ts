@@ -1,5 +1,6 @@
 import { RequestError, type McpServer } from '@agentclientprotocol/sdk/unstable'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -117,15 +118,31 @@ export function toPiMcpHandoff(servers: McpServer[]): McpHandoffEntry[] {
 }
 
 /** Spawn additions mounting the handoff, or {} when there is nothing to mount. */
+/** Env var naming the handoff file: what the bridge reads, then removes. */
+export const MCP_SERVERS_FILE_ENV = 'PI_ACP_MCP_SERVERS_FILE'
+
+/**
+ * Spawn additions mounting the handoff, or {} when there is nothing to mount.
+ * The servers (whose headers and env may carry credentials) go in a file only
+ * this user can read, in a directory of its own; pi's environment, which its
+ * tools' commands could read from /proc, only names it. The bridge removes the
+ * file as it loads, and `removeOnExit` removes the directory if pi never does.
+ */
 export function handoffSpawnArgs(servers: McpServer[]): {
   env?: Record<string, string>
   extraArgs?: string[]
+  removeOnExit?: string
 } {
   const entries = toPiMcpHandoff(servers)
   if (entries.length === 0) return {}
+  const bridge = mcpBridgePath()
+  const dir = mkdtempSync(join(tmpdir(), 'pi-acp-mcp-'))
+  const file = join(dir, 'servers.json')
+  writeFileSync(file, JSON.stringify(entries), { mode: 0o600, flag: 'wx' })
   return {
-    env: { [MCP_SERVERS_ENV]: JSON.stringify(entries) },
-    extraArgs: ['--extension', mcpBridgePath()]
+    env: { [MCP_SERVERS_FILE_ENV]: file },
+    extraArgs: ['--extension', bridge],
+    removeOnExit: dir
   }
 }
 

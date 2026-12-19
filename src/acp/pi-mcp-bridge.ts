@@ -7,9 +7,11 @@
  * later registration. A malformed handoff throws during load, failing the spawn
  * instead of running a session whose servers silently never arrive.
  *
- * No imports: pi loads this file directly (jiti handles .ts, node handles the
- * bundled .js), so it must stay dependency-free.
+ * Only node builtins: pi loads this file directly (jiti handles .ts, node handles
+ * the bundled .js), so it must stay free of package dependencies.
  */
+
+import { readFileSync, rmSync } from 'node:fs'
 
 interface HandoffEntry {
   name?: unknown
@@ -25,10 +27,18 @@ const KEPT = Symbol.for('pi-acp.mcp-handoff')
 
 export default function (pi: BridgeApi): void {
   const store = globalThis as Record<symbol, string | undefined>
-  // Read once, then out of the environment: the headers and env may carry
-  // credentials, and pi's tools (bash) would otherwise pass them to every child.
-  const raw = process.env.PI_ACP_MCP_SERVERS ?? store[KEPT]
+  // pi-acp hands the servers over in a file only this user can read: read once,
+  // then removed, as their headers and env may carry credentials. The inline
+  // PI_ACP_MCP_SERVERS is read too, and taken out of the environment so pi's
+  // tools (bash) don't pass it on.
+  const file = process.env.PI_ACP_MCP_SERVERS_FILE
+  let raw = process.env.PI_ACP_MCP_SERVERS ?? store[KEPT]
+  if (file) {
+    raw = readFileSync(file, 'utf8')
+    rmSync(file, { force: true })
+  }
   delete process.env.PI_ACP_MCP_SERVERS
+  delete process.env.PI_ACP_MCP_SERVERS_FILE
   if (raw === undefined || raw === '') return
   store[KEPT] = raw
   let entries: unknown

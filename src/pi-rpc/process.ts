@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import * as readline from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
@@ -135,6 +136,8 @@ type SpawnParams = {
   env?: Record<string, string>
   /** Extra argv for the pi child (e.g. `--extension <bridge>`). */
   extraArgs?: string[]
+  /** Removed once the pi child exits or fails to start (e.g. a handoff file). */
+  removeOnExit?: string
 }
 
 export class PiRpcProcess {
@@ -259,7 +262,10 @@ export class PiRpcProcess {
     // On Windows, npm commonly creates pi.cmd / pi.bat launcher scripts.
     const requested = getPiCommand(params.piCommand)
     const cmd = resolvePiCommand(requested)
-    if (!cmd) throw new PiRpcSpawnError(piNotFoundMessage(requested), { code: 'ENOENT' })
+    if (!cmd) {
+      if (params.removeOnExit) rmSync(params.removeOnExit, { recursive: true, force: true })
+      throw new PiRpcSpawnError(piNotFoundMessage(requested), { code: 'ENOENT' })
+    }
 
     // Speed/robustness for ACP:
     // - themes are irrelevant in rpc mode and can be noisy/slow to load.
@@ -276,6 +282,12 @@ export class PiRpcProcess {
       stdio: 'pipe',
       env: { ...process.env, ...(params.env ?? {}) }
     }) as ChildProcessWithoutNullStreams
+    if (params.removeOnExit) {
+      const path = params.removeOnExit
+      const remove = () => rmSync(path, { recursive: true, force: true })
+      child.once('exit', remove)
+      child.once('error', remove)
+    }
 
     // Ensure spawn failures (e.g. ENOENT when pi isn't installed) are surfaced as a
     // deterministic error instead of later EPIPE/internal-error noise.

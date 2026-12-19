@@ -1,8 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
 import bridge from '../../src/acp/pi-mcp-bridge.js'
-import { MCP_SERVERS_ENV, handoffSpawnArgs, mcpBridgePath, toPiMcpHandoff } from '../../src/acp/mcp-handoff.js'
+import {
+  MCP_SERVERS_ENV,
+  MCP_SERVERS_FILE_ENV,
+  handoffSpawnArgs,
+  mcpBridgePath,
+  toPiMcpHandoff
+} from '../../src/acp/mcp-handoff.js'
 
 // pi#11067 companion, extension-bridge shape: the session/new array travels as
 // env into a bundled --extension instead of a core RPC command.
@@ -43,16 +49,40 @@ test('toPiMcpHandoff refuses SSE and ACP-transport elements', () => {
   }
 })
 
-test('handoffSpawnArgs is empty without servers and points at a real bridge file otherwise', () => {
+test('handoffSpawnArgs is empty without servers, and otherwise hands over a private file', () => {
   assert.deepEqual(handoffSpawnArgs([]), {})
   const args = handoffSpawnArgs([{ name: 'probe', command: '/bin/echo', args: [], env: [] }] as any)
-  assert.equal(args.extraArgs?.[0], '--extension')
-  const bridge = args.extraArgs?.[1] ?? ''
-  assert.equal(existsSync(bridge), true)
-  const entries = JSON.parse(args.env?.[MCP_SERVERS_ENV] ?? '[]')
-  assert.deepEqual(entries, [
-    { name: 'probe', config: { command: '/bin/echo', args: [], env: {}, exposure: 'direct', timeout: 3600 } }
-  ])
+  try {
+    assert.equal(args.extraArgs?.[0], '--extension')
+    assert.equal(existsSync(args.extraArgs?.[1] ?? ''), true)
+    // Only a path in pi's environment, never the servers themselves.
+    assert.equal(args.env?.[MCP_SERVERS_ENV], undefined)
+    const file = args.env?.[MCP_SERVERS_FILE_ENV] ?? ''
+    assert.equal(statSync(file).mode & 0o777, 0o600)
+    assert.equal(file.startsWith(args.removeOnExit ?? '\0'), true)
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [
+      { name: 'probe', config: { command: '/bin/echo', args: [], env: {}, exposure: 'direct', timeout: 3600 } }
+    ])
+  } finally {
+    rmSync(args.removeOnExit ?? '', { recursive: true, force: true })
+  }
+})
+
+test('the bridge reads the handoff file, then removes it and the variable naming it', () => {
+  const args = handoffSpawnArgs([{ name: 'filed', command: 'x', args: [], env: [] }] as any)
+  const file = args.env?.[MCP_SERVERS_FILE_ENV] ?? ''
+  try {
+    process.env[MCP_SERVERS_FILE_ENV] = file
+    const registered: string[] = []
+    bridge({ registerMcpServer: (name: string) => void registered.push(name) })
+    assert.deepEqual(registered, ['filed'])
+    assert.equal(existsSync(file), false)
+    assert.equal(process.env[MCP_SERVERS_FILE_ENV], undefined)
+  } finally {
+    delete process.env[MCP_SERVERS_FILE_ENV]
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('pi-acp.mcp-handoff')]
+    rmSync(args.removeOnExit ?? '', { recursive: true, force: true })
+  }
 })
 
 test('bridge registers handoff entries and ignores a missing handoff', () => {
